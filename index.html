@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Music Player</title>
+<style>
+:root{--bg:#fff;--fg:#111;--card:#f1f3f6;--ac:#1a73e8;--br:#d0d5dd}
+body.dark{--bg:#121212;--fg:#eee;--card:#222;--ac:#6ea8ff;--br:#444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:sans-serif;padding-bottom:80px}
+header{padding:12px 14px;font-size:20px;font-weight:bold}
+button,label.btn{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:10px 12px;margin:3px;font-size:14px;display:inline-block}
+button.sec{background:var(--card);color:var(--fg);border:1px solid var(--br)}
+input[type=file]{display:none}
+#bar{padding:0 10px}
+#np{margin:10px;padding:16px;background:var(--card);border-radius:12px;touch-action:none;text-align:center}
+#title{font-size:17px;min-height:24px;word-break:break-all}
+#hint{font-size:12px;opacity:.7}
+audio{width:100%;margin-top:8px}
+#list{padding:0 10px}
+.folder{font-weight:bold;margin:12px 0 4px;color:var(--ac);word-break:break-all}
+.tr{display:flex;align-items:center;padding:8px;border-bottom:1px solid var(--br)}
+.tr span{flex:1;margin:0 8px;word-break:break-all}
+.tr.cur span{color:var(--ac);font-weight:bold}
+.tr input{width:22px;height:22px}
+#fab{position:fixed;right:14px;bottom:14px;width:52px;height:52px;border-radius:50%;font-size:26px;padding:0;line-height:1}
+#menu{position:fixed;right:14px;bottom:76px;background:var(--card);border:1px solid var(--br);border-radius:10px;display:none;min-width:200px;z-index:5}
+#menu div{padding:14px;border-bottom:1px solid var(--br)}
+.panel{display:none;margin:10px;padding:12px;background:var(--card);border-radius:12px}
+.panel input[type=number],.panel input[type=text]{width:90px;padding:8px;margin:4px}
+</style>
+</head>
+<body>
+<header id="h">Music Player</header>
+<div id="bar">
+ <label class="btn" id="bFolder">📁 Add folder (with subfolders)<input type="file" id="fFolder" webkitdirectory directory multiple></label>
+ <label class="btn" id="bFiles">🎵 Add files<input type="file" id="fFiles" accept="audio/*" multiple></label>
+ <button class="sec" id="bAll">Select all</button>
+ <button class="sec" id="bNone">Clear selection</button>
+ <button id="bPlaySel">▶ Play selected</button>
+ <button class="sec" id="bSave">💾 Save playlist</button>
+ <button class="sec" id="bLoad">📂 Saved playlists</button>
+ <button class="sec" id="bTrim">✂ Trim</button>
+ <button class="sec" id="bClear">🗑 Clear list</button>
+</div>
+
+<div id="np">
+ <div id="title">Nothing playing</div>
+ <div id="hint">Swipe down on this box = volume down, swipe up = volume up</div>
+ <div id="vol">Volume: 100%</div>
+ <audio id="au" controls></audio>
+ <div><button id="bPrev">⏮</button><button id="bPP">⏯</button><button id="bNext">⏭</button></div>
+</div>
+
+<div class="panel" id="plPanel"></div>
+<div class="panel" id="trimPanel">
+ <div id="trimTxt">Trim the currently playing track (seconds):</div>
+ Start <input type="number" id="tS" value="0" min="0" step="0.1">
+ End <input type="number" id="tE" value="10" min="0" step="0.1"><br>
+ <button class="sec" id="tSetS">Start = now</button>
+ <button class="sec" id="tSetE">End = now</button>
+ <button id="tGo">Save as WAV</button>
+ <div id="tMsg"></div>
+</div>
+
+<div id="list"></div>
+
+<button id="fab">⋮</button>
+<div id="menu">
+ <div id="mLang">Language: English / فارسی</div>
+ <div id="mTheme">Theme: Light / Dark</div>
+ <div id="mAbout">About</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const au=$('au');
+let tracks=[],sel=new Set(),queue=[],qi=-1,cur=null;
+let lang=localStorage.lang||'en';
+const T={
+ en:{h:'Music Player',folder:'📁 Add folder (with subfolders)',files:'🎵 Add files',all:'Select all',none:'Clear selection',play:'▶ Play selected',save:'💾 Save playlist',load:'📂 Saved playlists',trim:'✂ Trim',clear:'🗑 Clear list',nothing:'Nothing playing',hint:'Swipe down on this box = volume down, swipe up = volume up',vol:'Volume',lang:'Language: English / فارسی',theme:'Theme: Light / Dark',about:'About',name:'Playlist name?',saved:'Saved',none2:'No saved playlists',del:'Delete',trimTxt:'Trim the currently playing track (seconds):',noplay:'Play a track first',done:'Done, file downloaded',busy:'Processing...',ss:'Start = now',se:'End = now',tgo:'Save as WAV',ab:'Simple offline music player.'},
+ fa:{h:'پخش‌کننده موسیقی',folder:'📁 افزودن پوشه (با زیرپوشه‌ها)',files:'🎵 افزودن فایل',all:'انتخاب همه',none:'لغو انتخاب',play:'▶ پخش انتخاب‌شده‌ها',save:'💾 ذخیره لیست پخش',load:'📂 لیست‌های ذخیره‌شده',trim:'✂ برش',clear:'🗑 پاک کردن لیست',nothing:'چیزی پخش نمی‌شود',hint:'کشیدن به پایین روی این کادر = کم کردن صدا، به بالا = زیاد کردن صدا',vol:'صدا',lang:'زبان: English / فارسی',theme:'تم: روشن / تیره',about:'درباره',name:'نام لیست پخش؟',saved:'ذخیره شد',none2:'لیستی ذخیره نشده',del:'حذف',trimTxt:'برش آهنگ در حال پخش (ثانیه):',noplay:'اول یک آهنگ پخش کنید',done:'انجام شد، فایل دانلود شد',busy:'در حال پردازش...',ss:'شروع = اکنون',se:'پایان = اکنون',tgo:'ذخیره به‌صورت WAV',ab:'پخش‌کننده ساده موسیقی.'}
+};
+function tr(k){return T[lang][k]}
+function applyLang(){
+ document.documentElement.dir=lang=='fa'?'rtl':'ltr';
+ $('h').textContent=tr('h');
+ $('bFolder').firstChild.textContent=tr('folder');
+ $('bFiles').firstChild.textContent=tr('files');
+ $('bAll').textContent=tr('all');$('bNone').textContent=tr('none');
+ $('bPlaySel').textContent=tr('play');$('bSave').textContent=tr('save');
+ $('bLoad').textContent=tr('load');$('bTrim').textContent=tr('trim');$('bClear').textContent=tr('clear');
+ if(!cur)$('title').textContent=tr('nothing');
+ $('hint').textContent=tr('hint');
+ $('mLang').textContent=tr('lang');$('mTheme').textContent=tr('theme');$('mAbout').textContent=tr('about');
+ $('trimTxt').textContent=tr('trimTxt');$('tSetS').textContent=tr('ss');$('tSetE').textContent=tr('se');$('tGo').textContent=tr('tgo');
+ setVol(au.volume);
+}
+/* ---------- add files ---------- */
+function addFiles(fl){
+ for(const f of fl){
+  if(!(f.type.startsWith('audio')||/\.(mp3|m4a|aac|wav|ogg|opus|flac|wma|amr)$/i.test(f.name)))continue;
+  const rp=f.webkitRelativePath||'';
+  const folder=rp?rp.substring(0,rp.lastIndexOf('/')):'Files';
+  tracks.push({name:f.name,folder,file:f});
+ }
+ tracks.sort((a,b)=>a.folder.localeCompare(b.folder)||a.name.localeCompare(b.name,undefined,{numeric:true}));
+ render();
+}
+$('fFolder').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+$('fFiles').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+function render(){
+ const L=$('list');L.innerHTML='';let last=null;
+ tracks.forEach((t,i)=>{
+  if(t.folder!==last){
+   last=t.folder;
+   const d=document.createElement('div');d.className='folder';d.textContent='📁 '+t.folder;
+   d.onclick=()=>{playFolder(t.folder)};
+   L.appendChild(d);
+  }
+  const r=document.createElement('div');r.className='tr'+(t===cur?' cur':'');
+  const c=document.createElement('input');c.type='checkbox';c.checked=sel.has(t);
+  c.onchange=()=>{c.checked?sel.add(t):sel.delete(t)};
+  const s=document.createElement('span');s.textContent=t.name;
+  s.onclick=()=>playTrack(t);
+  r.append(c,s);L.appendChild(r);
+ });
+}
+$('bAll').onclick=()=>{tracks.forEach(t=>sel.add(t));render()};
+$('bNone').onclick=()=>{sel.clear();render()};
+$('bClear').onclick=()=>{tracks=[];sel.clear();render()};
+/* ---------- playback ---------- */
+function playTrack(t){ // queue = tracks of the same folder
+ queue=tracks.filter(x=>x.folder===t.folder);qi=queue.indexOf(t);start();
+}
+function playFolder(f){queue=tracks.filter(x=>x.folder===f);qi=0;start()}
+$('bPlaySel').onclick=()=>{
+ queue=tracks.filter(t=>sel.has(t));if(!queue.length)return;qi=0;start();
+};
+let url=null;
+function start(){
+ if(qi<0||!queue.length)return;
+ cur=queue[qi];
+ if(url)URL.revokeObjectURL(url);
+ url=URL.createObjectURL(cur.file);au.src=url;au.play().catch(()=>{});
+ $('title').textContent=cur.name;
+ if('mediaSession' in navigator){
+  navigator.mediaSession.metadata=new MediaMetadata({title:cur.name,artist:cur.folder});
+ }
+ render();
+}
+function next(){if(!queue.length)return;qi=(qi+1)%queue.length;start()}
+function prev(){if(!queue.length)return;qi=(qi-1+queue.length)%queue.length;start()}
+au.onended=next;
+$('bNext').onclick=next;$('bPrev').onclick=prev;
+$('bPP').onclick=()=>au.paused?au.play():au.pause();
+/* headset / media keys / background */
+if('mediaSession' in navigator){
+ const m=navigator.mediaSession;
+ m.setActionHandler('play',()=>au.play());
+ m.setActionHandler('pause',()=>au.pause());
+ m.setActionHandler('nexttrack',next);
+ m.setActionHandler('previoustrack',prev);
+ try{m.setActionHandler('seekforward',()=>au.currentTime+=10);m.setActionHandler('seekbackward',()=>au.currentTime-=10)}catch(e){}
+}
+// auto-pause when headset is unplugged (best effort)
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
+ let n=-1;
+ const count=()=>navigator.mediaDevices.enumerateDevices().then(d=>d.filter(x=>x.kind==='audiooutput').length).catch(()=>-1);
+ count().then(c=>n=c);
+ navigator.mediaDevices.addEventListener('devicechange',()=>count().then(c=>{if(n>=0&&c<n&&!au.paused)au.pause();n=c}));
+}
+/* ---------- volume swipe ---------- */
+function setVol(v){v=Math.max(0,Math.min(1,v));au.volume=v;$('vol').textContent=tr('vol')+': '+Math.round(v*100)+'%'}
+let y0=null,v0=1;
+const np=$('np');
+np.addEventListener('touchstart',e=>{if(e.target.tagName==='AUDIO'||e.target.tagName==='BUTTON')return;y0=e.touches[0].clientY;v0=au.volume},{passive:true});
+np.addEventListener('touchmove',e=>{if(y0===null)return;setVol(v0+(y0-e.touches[0].clientY)/250)},{passive:true});
+np.addEventListener('touchend',()=>{y0=null});
+/* ---------- playlists (IndexedDB, files stored inside) ---------- */
+function db(){return new Promise((res,rej)=>{const r=indexedDB.open('mp',1);r.onupgradeneeded=()=>r.result.createObjectStore('pl');r.onsuccess=()=>res(r.result);r.onerror=rej})}
+async function dbPut(k,v){const d=await db();return new Promise(r=>{const t=d.transaction('pl','readwrite');t.objectStore('pl').put(v,k);t.oncomplete=r})}
+async function dbDel(k){const d=await db();return new Promise(r=>{const t=d.transaction('pl','readwrite');t.objectStore('pl').delete(k);t.oncomplete=r})}
+async function dbAll(){const d=await db();return new Promise(r=>{const o={};const q=d.transaction('pl').objectStore('pl').openCursor();q.onsuccess=()=>{const c=q.result;if(c){o[c.key]=c.value;c.continue()}else r(o)}})}
+$('bSave').onclick=async()=>{
+ const list=sel.size?tracks.filter(t=>sel.has(t)):tracks;if(!list.length)return;
+ const n=prompt(tr('name'));if(!n)return;
+ await dbPut(n,list.map(t=>({name:t.name,folder:t.folder,file:t.file})));alert(tr('saved'));
+};
+$('bLoad').onclick=async()=>{
+ const P=$('plPanel');if(P.style.display==='block'){P.style.display='none';return}
+ const all=await dbAll();P.innerHTML='';const ks=Object.keys(all);
+ if(!ks.length)P.textContent=tr('none2');
+ ks.forEach(k=>{
+  const d=document.createElement('div');
+  const b=document.createElement('button');b.textContent='▶ '+k+' ('+all[k].length+')';
+  b.onclick=()=>{tracks=all[k].map(x=>({...x}));sel.clear();render();P.style.display='none'};
+  const x=document.createElement('button');x.className='sec';x.textContent=tr('del');
+  x.onclick=async()=>{await dbDel(k);d.remove()};
+  d.append(b,x);P.appendChild(d);
+ });
+ P.style.display='block';
+};
+/* ---------- trim -> WAV ---------- */
+$('bTrim').onclick=()=>{const p=$('trimPanel');p.style.display=p.style.display==='block'?'none':'block';if(cur&&au.duration)$('tE').value=au.duration.toFixed(1)};
+$('tSetS').onclick=()=>$('tS').value=au.currentTime.toFixed(1);
+$('tSetE').onclick=()=>$('tE').value=au.currentTime.toFixed(1);
+$('tGo').onclick=async()=>{
+ if(!cur){alert(tr('noplay'));return}
+ $('tMsg').textContent=tr('busy');
+ try{
+  const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const buf=await ctx.decodeAudioData(await cur.file.arrayBuffer());
+  const s=Math.max(0,parseFloat($('tS').value)||0),e=Math.min(buf.duration,parseFloat($('tE').value)||buf.duration);
+  const sr=buf.sampleRate,a=Math.floor(s*sr),b=Math.floor(e*sr),len=Math.max(0,b-a),ch=buf.numberOfChannels;
+  const out=new DataView(new ArrayBuffer(44+len*ch*2));
+  const w=(o,str)=>{for(let i=0;i<str.length;i++)out.setUint8(o+i,str.charCodeAt(i))};
+  w(0,'RIFF');out.setUint32(4,36+len*ch*2,true);w(8,'WAVE');w(12,'fmt ');out.setUint32(16,16,true);
+  out.setUint16(20,1,true);out.setUint16(22,ch,true);out.setUint32(24,sr,true);out.setUint32(28,sr*ch*2,true);
+  out.setUint16(32,ch*2,true);out.setUint16(34,16,true);w(36,'data');out.setUint32(40,len*ch*2,true);
+  const D=[];for(let c=0;c<ch;c++)D.push(buf.getChannelData(c));
+  let o=44;
+  for(let i=0;i<len;i++)for(let c=0;c<ch;c++){const v=Math.max(-1,Math.min(1,D[c][a+i]));out.setInt16(o,v<0?v*32768:v*32767,true);o+=2}
+  const bl=new Blob([out],{type:'audio/wav'});
+  const A=document.createElement('a');A.href=URL.createObjectURL(bl);
+  A.download=cur.name.replace(/\.[^.]+$/,'')+'_trim.wav';document.body.appendChild(A);A.click();A.remove();
+  $('tMsg').textContent=tr('done');
+ }catch(err){$('tMsg').textContent='Error: '+err.message}
+};
+/* ---------- 3-dot menu (bottom right) ---------- */
+$('fab').onclick=()=>{const m=$('menu');m.style.display=m.style.display==='block'?'none':'block'};
+$('mLang').onclick=()=>{lang=lang==='en'?'fa':'en';localStorage.lang=lang;applyLang();$('menu').style.display='none'};
+$('mTheme').onclick=()=>{document.body.classList.toggle('dark');localStorage.dark=document.body.classList.contains('dark')?1:'';$('menu').style.display='none'};
+$('mAbout').onclick=()=>{alert(tr('ab'));$('menu').style.display='none'};
+if(localStorage.dark)document.body.classList.add('dark');
+applyLang();
+</script>
+</body>
+</html>
